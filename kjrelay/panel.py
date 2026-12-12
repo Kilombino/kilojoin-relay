@@ -165,6 +165,10 @@ class Handler(BaseHTTPRequestHandler):
             with open(HTML, "rb") as f:
                 return self.send(200, f.read(), "text/html; charset=utf-8")
         if self.path == "/api/onion-key":
+            # Only the page's own export button sends this header (after a checkbox and a
+            # confirmation): a plain link or a cross-site request can't.
+            if self.headers.get("X-Kjrelay-Confirm") != "export-secret-key":
+                return self.send(403, {"error": "confirm the export on the app's page"})
             try:
                 with open(HS_KEY, "rb") as f:
                     key = f.read(4096)
@@ -211,6 +215,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def _import_key(handler):
+    if handler.headers.get("X-Kjrelay-Confirm") != "replace-onion-key":
+        return handler.send(403, {"error": "confirm the import on the app's page"})
     if not handler.headers.get("Content-Type", "").startswith("application/octet-stream"):
         return handler.send(415, {"error": "send the key file itself"})
     n = int(handler.headers.get("Content-Length", "0"))

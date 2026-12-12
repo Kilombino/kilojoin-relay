@@ -90,7 +90,8 @@
   <h2>Onion key (move this relay to another node)</h2>
   <p>The relay's address comes from its onion key. To move the relay to another node <b>without changing its address</b>, export the key here and import it in Kilojoin Relay on the other node.</p>
   <p class="bad"><b>The key is secret.</b> Whoever has this file can run a relay at this address and pretend to be it. Keep it like a password, never send it to anyone, and run the relay at only one node at a time.</p>
-  <p><a id="export" href="api/onion-key" download="hs_ed25519_secret_key"><button type="button" class="ghost">Export the onion key</button></a></p>
+  <p><label style="display:inline"><input type="checkbox" id="exportok" style="width:auto"> I understand the exported file is secret and I will keep it safe.</label></p>
+  <p><button type="button" class="ghost" id="export">Export the onion key</button><span id="exportmsg" class="hint" style="margin-left:10px"></span></p>
   <p style="margin-top:14px"><label>Import a key (the file <code>hs_ed25519_secret_key</code> from Kilojoin Relay or any Tor v3 onion service)</label>
   <input type="file" id="keyfile"></p>
   <p><label style="display:inline"><input type="checkbox" id="keyok" style="width:auto"> I understand this replaces this relay's address; the current key is kept on this node as hs_ed25519_secret_key.previous.</label></p>
@@ -131,12 +132,23 @@ async function refresh() {
     loaded = true;
   }
 }
+$("export").onclick = async () => {
+  if (!$("exportok").checked) { $("exportmsg").textContent = "Tick the box first."; return; }
+  if (!confirm("Download this relay's SECRET onion key? Anyone with this file can run a relay at this address.")) return;
+  const r = await fetch("api/onion-key", {headers: {"X-Kjrelay-Confirm": "export-secret-key"}, cache: "no-store"});
+  if (!r.ok) { $("exportmsg").textContent = "Not exported: " + ((await r.json()).error || r.status); return; }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(await r.blob()); a.download = "hs_ed25519_secret_key";
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  $("exportok").checked = false; $("exportmsg").textContent = "Exported. Keep the file safe.";
+};
 let expecting = null;
 $("import").onclick = async () => {
   const f = $("keyfile").files[0];
   if (!f) { $("keymsg").textContent = "Choose the key file first."; return; }
   if (!$("keyok").checked) { $("keymsg").textContent = "Tick the box first."; return; }
-  const r = await fetch("api/onion-key", {method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: await f.arrayBuffer()});
+  if (!confirm("Replace this relay's onion key? Its address will change to the one of the imported key, and Tor restarts.")) return;
+  const r = await fetch("api/onion-key", {method: "POST", headers: {"Content-Type": "application/octet-stream", "X-Kjrelay-Confirm": "replace-onion-key"}, body: await f.arrayBuffer()});
   const j = await r.json();
   if (!r.ok) { $("keymsg").textContent = j.error || "Not imported."; $("keymsg").className = "bad"; return; }
   expecting = j.onion;
