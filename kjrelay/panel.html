@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kilojoin Relay</title>
+<style>
+  :root { --bg:#111317; --card:#1b1e24; --line:#2b2f37; --text:#e8e6e1; --dim:#9a9ea8; --gold:#d6a84a; --ok:#5fbf77; --bad:#e0645c; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display:flex; gap:16px; align-items:center; margin-bottom: 20px; }
+  header img { width:72px; height:72px; border-radius:16px; }
+  h1 { margin:0; font-size:26px; } h2 { font-size:17px; margin:0 0 10px; color:var(--gold); }
+  .sub { color:var(--dim); margin:2px 0 0; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin:14px 0; }
+  p { margin: 6px 0; }
+  code, .mono { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 13.5px; word-break: break-all; }
+  .addr { display:flex; gap:8px; align-items:center; background:#0d0f12; border:1px solid var(--line); border-radius:8px; padding:10px; }
+  .addr code { flex:1; }
+  button { background:var(--gold); color:#111; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--gold); border:1px solid var(--gold); }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px,1fr)); gap:10px; }
+  .stat { background:#0d0f12; border:1px solid var(--line); border-radius:8px; padding:10px; }
+  .stat b { display:block; font-size:20px; } .stat span { color:var(--dim); font-size:13px; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .dim { color:var(--dim); }
+  table { width:100%; border-collapse: collapse; } td { padding:6px 4px; border-top:1px solid var(--line); vertical-align: top; }
+  td:first-child { color:var(--dim); width: 40%; }
+  label { display:block; margin:10px 0 2px; } input { width:100%; background:#0d0f12; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:7px; font-size:15px; }
+  .hint { color:var(--dim); font-size:13px; }
+  .row { display:grid; grid-template-columns: repeat(auto-fit, minmax(240px,1fr)); gap: 4px 16px; }
+  #msg { margin-left: 10px; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <img src="icon.png" alt="">
+  <div><h1>Kilojoin Relay</h1><p class="sub">A Nostr relay only for Kilojoin, reached only over Tor.</p></div>
+</header>
+
+<section>
+  <h2>What is this?</h2>
+  <p><b>Kilojoin</b> lets several people make one coinjoin together without a coordinator. The wallets find each other and talk through a <b>Nostr relay</b>: the relay keeps pool announcements and the pool's messages, which are encrypted, so it never sees amounts, addresses or who is who.</p>
+  <p>This app runs such a relay on your node, <b>only for Kilojoin</b> (event kinds 2023 and 32022, everything else is refused) and <b>only over Tor</b>, at its own onion address. It does not touch your Bitcoin node, your wallets or any other app, and keeps no logs.</p>
+  <p class="dim">Today Kilojoin uses <code>wss://relay.kilombino.com</code> only. Once Kilojoin supports several relays, wallets can also use relays like this one; until then this relay waits, ready and tested. To offer it, send its address below to the Kilojoin maintainers.</p>
+</section>
+
+<section>
+  <h2>Your relay's address</h2>
+  <div class="addr"><code id="url">waiting for Tor…</code><button class="ghost" id="copy">Copy</button></div>
+  <p class="hint">Use it from a Nostr client with Tor. Over the onion: <span id="check" class="dim">not checked yet</span></p>
+</section>
+
+<section>
+  <h2>Now</h2>
+  <div class="grid">
+    <div class="stat"><b id="events">–</b><span>events kept</span></div>
+    <div class="stat"><b id="db">–</b><span>database in use</span></div>
+    <div class="stat"><b id="conns">–</b><span>connections now</span></div>
+    <div class="stat"><b id="cpu">–</b><span>CPU (of one core)</span></div>
+    <div class="stat"><b id="mem">–</b><span>memory</span></div>
+    <div class="stat"><b id="traffic">–</b><span>traffic since start</span></div>
+  </div>
+  <p id="full" class="bad" hidden>The database reached its storage cap: new events are refused until old ones are purged.</p>
+</section>
+
+<section>
+  <h2>Relay information (NIP-11)</h2>
+  <table id="nip11"><tr><td>…</td><td></td></tr></table>
+</section>
+
+<section>
+  <h2>Settings</h2>
+  <form id="form">
+  <div class="row">
+    <div><label>Keep events for (days)</label><input name="RETENTION_DAYS" type="number"><div class="hint">Older ones are purged every hour. Kilojoin needs at least 7.</div></div>
+    <div><label>Storage cap (MB)</label><input name="STORAGE_CAP_MB" type="number"><div class="hint">When reached, new events are refused (nothing younger than the period above is deleted to make room).</div></div>
+    <div><label>Most connections at once</label><input name="MAX_CONNECTIONS" type="number"><div class="hint">More are turned away.</div></div>
+    <div><label>Events per key per day</label><input name="PUBKEY_DAILY_LIMIT" type="number"><div class="hint">A pool signs everything with one key: keep at least 20,000.</div></div>
+    <div><label>CPU (% of one core)</label><input name="CPU_PERCENT" type="number"><div class="hint">Applied when the app restarts.</div></div>
+    <div><label>Memory (MB)</label><input name="MEMORY_MB" type="number"><div class="hint">Applied when the app restarts.</div></div>
+    <div><label>Tor bandwidth (KB/s)</label><input name="BANDWIDTH_KBPS" type="number"><div class="hint">Applied when the app restarts.</div></div>
+  </div>
+  <p style="margin-top:14px"><button type="submit">Save</button><span id="msg" class="hint"></span></p>
+  <p class="hint">The first four apply within a minute. The last three are Docker limits: after saving, restart the app from the Umbrel home screen (press and hold, or right-click, its icon, then Restart).</p>
+  </form>
+</section>
+<section>
+  <h2>Onion key (move this relay to another node)</h2>
+  <p>The relay's address comes from its onion key. To move the relay to another node <b>without changing its address</b>, export the key here and import it in Kilojoin Relay on the other node.</p>
+  <p class="bad"><b>The key is secret.</b> Whoever has this file can run a relay at this address and pretend to be it. Keep it like a password, never send it to anyone, and run the relay at only one node at a time.</p>
+  <p><a id="export" href="api/onion-key" download="hs_ed25519_secret_key"><button type="button" class="ghost">Export the onion key</button></a></p>
+  <p style="margin-top:14px"><label>Import a key (the file <code>hs_ed25519_secret_key</code> from Kilojoin Relay or any Tor v3 onion service)</label>
+  <input type="file" id="keyfile"></p>
+  <p><label style="display:inline"><input type="checkbox" id="keyok" style="width:auto"> I understand this replaces this relay's address; the current key is kept on this node as hs_ed25519_secret_key.previous.</label></p>
+  <p><button type="button" id="import">Import and restart Tor</button><span id="keymsg" class="hint" style="margin-left:10px"></span></p>
+</section>
+
+<p class="hint">No accounts, no payments, no IP logs. The onion key lives in this app's data, so it stays the same across updates and is part of Umbrel's backups.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const mb = b => b == null ? "–" : (b >= 1073741824 ? (b/1073741824).toFixed(2)+" GB" : (b/1048576).toFixed(1)+" MB");
+let loaded = false;
+async function refresh() {
+  let s;
+  try { s = await (await fetch("api/status", {cache: "no-store"})).json(); } catch (e) { return; }
+  $("url").textContent = s.url || "waiting for Tor to publish the onion…";
+  if (expecting && s.onion === expecting && !s.importing) { $("keymsg").className = "ok"; $("keymsg").textContent = `Done: this relay is now ws://${expecting}`; expecting = null; }
+  const c = s.onion_check;
+  $("check").textContent = c.ok === null ? "checking soon…" : c.ok ? `answers (${c.seconds} s through Tor)` : `not answering yet${c.error ? " (" + c.error + ")" : ""}`;
+  $("check").className = c.ok ? "ok" : c.ok === false ? "bad" : "dim";
+  const r = s.relay || {};
+  $("events").textContent = r.events == null ? "–" : r.events.toLocaleString();
+  $("db").textContent = r.db_used_bytes == null ? "–" : `${mb(r.db_used_bytes)} / ${mb(r.cap_bytes)}`;
+  $("conns").textContent = r.connections == null ? "–" : `${r.connections} / ${r.settings.MAX_CONNECTIONS}`;
+  $("cpu").textContent = r.cpu_percent == null ? "–" : `${r.cpu_percent} %` + (r.cpu_limit ? ` (max ${Math.round(r.cpu_limit*100)} %)` : "");
+  $("mem").textContent = r.memory_bytes == null ? "–" : mb(r.memory_bytes) + (r.memory_limit_bytes ? ` / ${mb(r.memory_limit_bytes)}` : "");
+  $("traffic").textContent = r.bytes_in == null ? "–" : `↓ ${mb(r.bytes_in)} ↑ ${mb(r.bytes_out)}`;
+  $("full").hidden = !r.full;
+  const n = s.nip11 || {};
+  const rows = [["Name", n.name], ["Description", n.description], ["Software", n.software], ["Version", n.version], ["NIPs", (n.supported_nips||[]).join(", ")], ["Accepted kinds", "2023, 32022"], ["Relay app", r.version]];
+  const t = $("nip11"); t.textContent = "";
+  for (const [k, v] of rows) { const tr = t.insertRow(); tr.insertCell().textContent = k; tr.insertCell().textContent = v == null || v === "" ? "–" : v; }
+  if (!loaded) {
+    for (const [k, v] of Object.entries(s.settings)) {
+      const i = $("form").elements[k]; if (!i) continue;
+      const f = s.fields[k]; i.value = v; i.min = f.min; i.max = f.max;
+    }
+    loaded = true;
+  }
+}
+let expecting = null;
+$("import").onclick = async () => {
+  const f = $("keyfile").files[0];
+  if (!f) { $("keymsg").textContent = "Choose the key file first."; return; }
+  if (!$("keyok").checked) { $("keymsg").textContent = "Tick the box first."; return; }
+  const r = await fetch("api/onion-key", {method: "POST", headers: {"Content-Type": "application/octet-stream"}, body: await f.arrayBuffer()});
+  const j = await r.json();
+  if (!r.ok) { $("keymsg").textContent = j.error || "Not imported."; $("keymsg").className = "bad"; return; }
+  expecting = j.onion;
+  $("keymsg").className = "hint";
+  $("keymsg").textContent = `Valid key for ${j.onion}. Restarting Tor…`;
+};
+$("copy").onclick = () => navigator.clipboard && navigator.clipboard.writeText($("url").textContent);
+$("form").onsubmit = async ev => {
+  ev.preventDefault();
+  const body = {};
+  for (const i of $("form").querySelectorAll("input")) body[i.name] = parseInt(i.value, 10);
+  const r = await fetch("api/settings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json();
+  $("msg").textContent = r.ok ? "Saved." : (j.error || "Not saved.");
+};
+refresh(); setInterval(refresh, 10000);
+</script>
+</body>
+</html>
