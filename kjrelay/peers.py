@@ -8,7 +8,8 @@ import re
 
 PATH = os.environ.get("KJRELAY_PEERS", "/settings/peers.txt")
 DEFAULTS = [
-    "wss://relay.kilombino.com",
+    # Kilowallet's relay (relay.kilombino.com) by its onion: the same strfry, without leaving Tor
+    "ws://pf7d47aytdrrlmoa6f23gpsi7bjwvpeo27gnuz4vhh44rtn2r4bdy6qd.onion",
     "ws://p3xwqgeozjqfi5z4yv3hz4ynioyqorkyv7v4abqozs3s3x7gzdzacbad.onion",
 ]
 MAX = 10
