@@ -1,0 +1,140 @@
+# Kilojoin Relay without Umbrel or StartOS: the same three containers as the Umbrel app.
+# See STANDALONE.md. Run from this folder:  ./setup.sh  then  docker compose up -d
+#
+#   relay  strfry + write policy + supervisor + sync with sister relays. NO network at all:
+#          Tor reaches it through a Unix socket in data/run.
+#   tor    its own Tor: the onion service (key in data/tor) and the SOCKS socket the sync uses.
+#   web    the app's page on 127.0.0.1:7177 only.
+#
+# CPU, memory and Tor bandwidth: KJRELAY_CPUS, KJRELAY_MEMORY, KJRELAY_BANDWIDTH_KBPS in .env
+# (see .env.example); the other settings are on the page.
+
+services:
+  relay:
+    image: ghcr.io/kilombino/kilojoin-relay:${KJRELAY_VERSION:-0.2.0}
+    user: "1000:1000"
+    restart: on-failure
+    init: true
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    cpus: "${KJRELAY_CPUS:-1}"
+    mem_limit: "${KJRELAY_MEMORY:-512m}"
+    stop_grace_period: 30s
+    logging:
+      driver: none
+    volumes:
+      - ./data/strfry-db:/app/strfry-db
+      - ./data/run:/run/kj
+      - ./data/settings:/settings:ro
+
+  tor:
+    image: ghcr.io/getumbrel/tor:0.4.9.14@sha256:7663d18fe37b3edd97c859aa36bb5eeaa328d86c57729db0433dff430e8abd8d
+    user: "1000:1000"
+    restart: on-failure
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    cpus: "0.5"
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "1m"
+        max-file: "1"
+    networks:
+      - egress
+    environment:
+      HOME: /tmp
+      BANDWIDTH_KBPS: "${KJRELAY_BANDWIDTH_KBPS:-1024}"
+    volumes:
+      - ./data/tor:/var/lib/tor
+      - ./data/run:/run/kj
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        umask 077
+        burst=$$(( BANDWIDTH_KBPS * 2 ))
+        cat > /tmp/torrc <<EOF
+        DataDirectory /var/lib/tor
+        SocksPort unix:/run/kj/socks.sock
+        HiddenServiceDir /var/lib/tor/relay
+        HiddenServicePort 80 unix:/run/kj/relay.sock
+        HiddenServiceMaxStreams 32
+        HiddenServiceMaxStreamsCloseCircuit 1
+        BandwidthRate $${BANDWIDTH_KBPS} KBytes
+        BandwidthBurst $${burst} KBytes
+        SafeLogging 1
+        Log notice stdout
+        AvoidDiskWrites 1
+        EOF
+        rm -f /run/kj/socks.sock /run/kj/onion
+        HS=/var/lib/tor/relay
+        pid=
+        trap 'kill -TERM $$pid 2>/dev/null; wait $$pid; exit 0' TERM INT
+        tor -f /tmp/torrc & pid=$$!
+        while kill -0 $$pid 2>/dev/null; do
+          # An onion key imported from the app's page (checked there): stop Tor, keep the
+          # previous key as hs_ed25519_secret_key.previous, put the new one, start Tor again.
+          if [ -s /run/kj/import.key ]; then
+            kill -TERM $$pid; wait $$pid || true
+            [ -f $$HS/hs_ed25519_secret_key ] && cp -p $$HS/hs_ed25519_secret_key $$HS/hs_ed25519_secret_key.previous
+            cat /run/kj/import.key > $$HS/hs_ed25519_secret_key
+            rm -f /run/kj/import.key $$HS/hs_ed25519_public_key $$HS/hostname /run/kj/onion /run/kj/socks.sock
+            echo "Kilojoin Relay: onion key imported, restarting Tor"
+            tor -f /tmp/torrc & pid=$$!
+          fi
+          if [ -s $$HS/hostname ] && [ "$$(cat $$HS/hostname)" != "$$(cat /run/kj/onion 2>/dev/null)" ]; then
+            cat $$HS/hostname > /run/kj/onion
+          fi
+          sleep 2
+        done
+        wait $$pid
+
+  web:
+    image: ghcr.io/kilombino/kilojoin-relay:${KJRELAY_VERSION:-0.2.0}
+    user: "1000:1000"
+    restart: on-failure
+    init: true
+    entrypoint: ["python3", "/opt/kjrelay/panel.py"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    cpus: "0.25"
+    mem_limit: 96m
+    logging:
+      driver: none
+    # The page, on this machine only (127.0.0.1:7177): it can export the onion key, so never
+    # publish this port to your network or the Internet. From another computer use an SSH tunnel:
+    #   ssh -L 7177:127.0.0.1:7177 you@this-machine   and open http://127.0.0.1:7177
+    networks:
+      - panel
+    ports:
+      - "127.0.0.1:${KJRELAY_PAGE_PORT:-7177}:8080"
+    volumes:
+      - ./data/run:/run/kj
+      - ./data/settings:/settings
+      # Read-only, for "Export the onion key" on the page. An import goes through Tor's
+      # container (data/run/import.key), which swaps the key and restarts Tor.
+      - ./data/tor/relay:/hs:ro
+
+networks:
+  # The page's network: no way out to the Internet.
+  panel:
+    internal: false
+  # Tor's own network: to the Internet only, not Umbrel's network with the other apps.
+  egress:
+    driver: bridge

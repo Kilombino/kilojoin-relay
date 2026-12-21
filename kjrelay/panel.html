@@ -20,6 +20,7 @@
   .addr code { flex:1; }
   button { background:var(--gold); color:#111; border:0; border-radius:8px; padding:8px 14px; font-weight:600; cursor:pointer; }
   button.ghost { background:transparent; color:var(--gold); border:1px solid var(--gold); }
+  button:disabled { opacity:.35; cursor:default; }
   .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(170px,1fr)); gap:10px; }
   .stat { background:#0d0f12; border:1px solid var(--line); border-radius:8px; padding:10px; }
   .stat b { display:block; font-size:20px; } .stat span { color:var(--dim); font-size:13px; }
@@ -71,6 +72,14 @@
 </section>
 
 <section>
+  <h2>Sister relays</h2>
+  <p>This relay keeps in step with these Kilojoin relays over Tor: pools and their messages stored on any of them are copied to the others, so a wallet that knows only one relay still sees every pool. Add the address of another Kilojoin Relay to join the network; the first ones are Kilowallet's relay and a community relay.</p>
+  <table id="sisters"><tr><td>…</td><td></td></tr></table>
+  <p style="margin-top:10px"><input id="newsister" placeholder="ws://….onion or wss://host" style="width:auto;min-width:60%"> <button type="button" id="addsister">Add</button></p>
+  <p><button type="button" class="ghost" id="resetsisters">Back to the default sister relays</button><span id="sistermsg" class="hint" style="margin-left:10px"></span></p>
+  <p class="hint">Only Kilojoin events (kinds 2023 and 32022) are exchanged. Changes apply within a minute.</p>
+</section>
+<section>
   <h2>Settings</h2>
   <form id="form">
   <div class="row">
@@ -120,6 +129,7 @@ async function refresh() {
   $("mem").textContent = r.memory_bytes == null ? "–" : mb(r.memory_bytes) + (r.memory_limit_bytes ? ` / ${mb(r.memory_limit_bytes)}` : "");
   $("traffic").textContent = r.bytes_in == null ? "–" : `↓ ${mb(r.bytes_in)} ↑ ${mb(r.bytes_out)}`;
   $("full").hidden = !r.full;
+  drawSisters(s);
   const n = s.nip11 || {};
   const rows = [["Name", n.name], ["Description", n.description], ["Software", n.software], ["Version", n.version], ["NIPs", (n.supported_nips||[]).join(", ")], ["Accepted kinds", "2023, 32022"], ["Relay app", r.version]];
   const t = $("nip11"); t.textContent = "";
@@ -164,6 +174,34 @@ $("form").onsubmit = async ev => {
   const j = await r.json();
   $("msg").textContent = r.ok ? "Saved." : (j.error || "Not saved.");
 };
+let sisters = [];
+function drawSisters(s) {
+  sisters = s.peers || [];
+  const live = {}; for (const x of ((s.relay || {}).sisters || [])) live[x.url] = x;
+  const t = $("sisters"); t.textContent = "";
+  if (!sisters.length) { const tr = t.insertRow(); tr.insertCell().textContent = "No sister relays: this relay keeps only what wallets send it."; return; }
+  sisters.forEach((u, i) => {
+    const x = live[u] || {}, tr = t.insertRow(), a = tr.insertCell(), b = tr.insertCell();
+    a.className = "mono"; a.textContent = u;
+    const st = document.createElement("div");
+    st.className = x.connected ? "ok" : x.error ? "bad" : "dim";
+    st.textContent = x.connected ? `in step · ↓ ${x.pulled || 0} ↑ ${x.pushed || 0}` : x.error ? `not reached: ${x.error}` : "connecting…";
+    b.appendChild(st);
+    const btn = (label, fn, on) => { const e = document.createElement("button"); e.type = "button"; e.className = "ghost"; e.textContent = label; e.disabled = !on; e.style.marginRight = "4px"; e.onclick = fn; b.appendChild(e); };
+    btn("▲", () => saveSisters(move(i, -1)), i > 0);
+    btn("▼", () => saveSisters(move(i, 1)), i < sisters.length - 1);
+    btn("✕", () => saveSisters(sisters.filter(v => v !== u)), true);
+  });
+}
+const move = (i, d) => { const l = sisters.slice(); const [x] = l.splice(i, 1); l.splice(i + d, 0, x); return l; };
+async function saveSisters(list, reset) {
+  const r = await fetch("api/peers", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(reset ? {reset: true} : {peers: list})});
+  const j = await r.json();
+  $("sistermsg").textContent = r.ok ? "Saved." : (j.error || "Not saved.");
+  if (r.ok) { $("newsister").value = ""; refresh(); }
+}
+$("addsister").onclick = () => { const v = $("newsister").value.trim(); if (v) saveSisters(sisters.concat([v])); };
+$("resetsisters").onclick = () => saveSisters(null, true);
 refresh(); setInterval(refresh, 10000);
 </script>
 </body>

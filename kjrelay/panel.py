@@ -19,6 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import onionkey  # noqa: E402
 import settings  # noqa: E402
+import peers  # noqa: E402
 
 RUN = "/run/kj"
 HS_KEY = "/hs/hs_ed25519_secret_key"
@@ -136,6 +137,8 @@ def status():
         "onion_check": selftest,
         "importing": os.path.exists(RUN + "/import.key"),
         "settings": settings.load(),
+        "peers": peers.load(),
+        "peer_defaults": peers.DEFAULTS,
         "fields": {k: {"default": v[0], "min": v[1], "max": v[2], "applied": v[3]} for k, v in settings.FIELDS.items()},
     }
 
@@ -191,6 +194,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path == "/api/onion-key":
             return self.import_key()
+        if self.path == "/api/peers":
+            return self.save_peers()
         if self.path != "/api/settings":
             return self.send(404, {"error": "not found"})
         if not self.headers.get("Content-Type", "").startswith("application/json"):
@@ -235,7 +240,36 @@ def _import_key(handler):
     return handler.send(200, {"onion": address})
 
 
+def _save_peers(handler):
+    """POST {"peers": [addresses]} (the whole list, in order) or {"reset": true}."""
+    if not handler.headers.get("Content-Type", "").startswith("application/json"):
+        return handler.send(415, {"error": "JSON only"})
+    try:
+        n = int(handler.headers.get("Content-Length", "0"))
+        body = json.loads(handler.rfile.read(min(n, 16384)))
+        if body.get("reset") is True:
+            peers.save(peers.DEFAULTS)
+            return handler.send(200, {"peers": peers.load()})
+        raw = body.get("peers")
+        if not isinstance(raw, list) or len(raw) > peers.MAX:
+            return handler.send(400, {"error": f"a list of at most {peers.MAX} relays"})
+        clean = []
+        for u in raw:
+            v = peers.normalize(u) if isinstance(u, str) else None
+            if v is None:
+                return handler.send(400, {"error": f"not a relay address: {str(u)[:80]} (ws://….onion or wss://host)"})
+            if v == f"ws://{onion()}":
+                return handler.send(400, {"error": "that is this relay itself"})
+            if v not in clean:
+                clean.append(v)
+        peers.save(clean)
+        return handler.send(200, {"peers": peers.load()})
+    except Exception as e:
+        return handler.send(400, {"error": str(e)[:200]})
+
+
 Handler.import_key = _import_key
+Handler.save_peers = _save_peers
 
 
 if __name__ == "__main__":

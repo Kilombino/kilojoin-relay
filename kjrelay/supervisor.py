@@ -10,6 +10,8 @@
   (refuse new writes; nothing younger than the retention is ever deleted to make room, so a
   pool in progress is never cut short).
 - /run/kj/stats.sock answers the app's page: GET /stats (JSON) and GET /nip11.
+- sync.py keeps this relay and its sister relays (peers.py) in step over Tor: Kilojoin events
+  stored on any of them end up on all of them.
 
 Nothing here logs addresses: every connection comes from Tor, through the socket.
 """
@@ -24,6 +26,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import settings  # noqa: E402
+import peers  # noqa: E402
+import sync  # noqa: E402
 
 STRFRY = ["/app/strfry", "--config=/opt/kjrelay/strfry.conf"]
 DB_DIR = "/app/strfry-db"
@@ -265,6 +269,7 @@ async def on_stats(reader, writer):
             body = await nip11()
         else:
             body = dict(state, version=VERSION, settings=conf,
+                        sisters=[dict(sync.status.get(u, {}), url=u) for u in peers.load()],
                         uptime=int(time.time()) - state["started"],
                         cap_bytes=conf["STORAGE_CAP_MB"] * 1024 * 1024)
         data = json.dumps(body).encode()
@@ -304,7 +309,8 @@ async def main():
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.set)
-    tasks = [asyncio.create_task(housekeeping()), asyncio.create_task(strfry.wait())]
+    tasks = [asyncio.create_task(housekeeping()), asyncio.create_task(strfry.wait()),
+             asyncio.create_task(sync.Sync().run())]
     await asyncio.wait([asyncio.create_task(stop.wait()), tasks[1]], return_when=asyncio.FIRST_COMPLETED)
     relay_srv.close()
     stats_srv.close()
