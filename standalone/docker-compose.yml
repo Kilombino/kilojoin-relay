@@ -11,7 +11,7 @@
 
 services:
   relay:
-    image: ghcr.io/kilombino/kilojoin-relay:${KJRELAY_VERSION:-0.2.0}
+    image: ghcr.io/kilombino/kilojoin-relay:${KJRELAY_VERSION:-0.2.1}
     user: "1000:1000"
     restart: on-failure
     init: true
@@ -102,7 +102,7 @@ services:
         wait $$pid
 
   web:
-    image: ghcr.io/kilombino/kilojoin-relay:${KJRELAY_VERSION:-0.2.0}
+    image: ghcr.io/kilombino/kilojoin-relay:${KJRELAY_VERSION:-0.2.1}
     user: "1000:1000"
     restart: on-failure
     init: true

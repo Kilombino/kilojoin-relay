@@ -142,6 +142,21 @@ def split(url):
     return host, int(port) if port else (443 if tls else 80), "/" + path, tls
 
 
+def own_onion():
+    """This relay's own onion host, or None before Tor has written it."""
+    try:
+        with open(OWN_ONION, encoding="utf-8") as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
+def is_self(url, own=None):
+    """True for a sister address that is this relay itself (it is skipped, never synced)."""
+    own = own if own is not None else own_onion()
+    return bool(own) and split(url)[0] == own
+
+
 class Sync:
     def __init__(self):
         self.cursor = self._load()
@@ -303,13 +318,8 @@ class Sync:
     async def run(self):
         asyncio.create_task(self.local())
         while True:
-            own = None
-            try:
-                with open(OWN_ONION, encoding="utf-8") as f:
-                    own = f.read().strip()
-            except OSError:
-                pass
-            want = [u for u in peers.load() if not (own and split(u)[0] == own)]
+            own = own_onion()
+            want = [u for u in peers.load() if not is_self(u, own)]
             for url in list(self.tasks):
                 if url not in want:
                     self.tasks.pop(url).cancel()

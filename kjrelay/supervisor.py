@@ -269,7 +269,8 @@ async def on_stats(reader, writer):
             body = await nip11()
         else:
             body = dict(state, version=VERSION, settings=conf,
-                        sisters=[dict(sync.status.get(u, {}), url=u) for u in peers.load()],
+                        sisters=[dict(sync.status.get(u, {}), url=u, **({"self": True} if sync.is_self(u, own) else {}))
+                                 for own in [sync.own_onion()] for u in peers.load()],
                         uptime=int(time.time()) - state["started"],
                         cap_bytes=conf["STORAGE_CAP_MB"] * 1024 * 1024)
         data = json.dumps(body).encode()

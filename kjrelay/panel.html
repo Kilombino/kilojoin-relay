@@ -184,8 +184,8 @@ function drawSisters(s) {
     const x = live[u] || {}, tr = t.insertRow(), a = tr.insertCell(), b = tr.insertCell();
     a.className = "mono"; a.textContent = u;
     const st = document.createElement("div");
-    st.className = x.connected ? "ok" : x.error ? "bad" : "dim";
-    st.textContent = x.connected ? `in step · ↓ ${x.pulled || 0} ↑ ${x.pushed || 0}` : x.error ? `not reached: ${x.error}` : "connecting…";
+    st.className = x.self ? "dim" : x.connected ? "ok" : x.error ? "bad" : "dim";
+    st.textContent = x.self ? "this relay (skipped)" : x.connected ? `in step · ↓ ${x.pulled || 0} ↑ ${x.pushed || 0}` : x.error ? `not reached: ${x.error}` : "connecting…";
     b.appendChild(st);
     const btn = (label, fn, on) => { const e = document.createElement("button"); e.type = "button"; e.className = "ghost"; e.textContent = label; e.disabled = !on; e.style.marginRight = "4px"; e.onclick = fn; b.appendChild(e); };
     btn("▲", () => saveSisters(move(i, -1)), i > 0);
